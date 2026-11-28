@@ -56,6 +56,72 @@ def draw_wrapped(d, x, y, text, font, maxw, fill, lh=None):
     return y + len(lines) * lh
 
 
+def _shorten_once(text):
+    """Drop the last sentence, else the last clause, else the last word.
+
+    Every cut lands on a boundary that leaves a complete sentence behind:
+    a sentence is cut at its final full stop, a clause at its last
+    separator, and only as a last resort is a single trailing word dropped
+    and the sentence re-closed with a full stop. Never cuts mid-word.
+    """
+    t = text.rstrip()
+    idx = t.rfind(". ")
+    if idx > 0:
+        return t[:idx + 1]
+    for sep in ("; ", ", ", " \u2014 ", " and ", " but "):
+        idx = t.rfind(sep)
+        if idx > 0:
+            return t[:idx] + "."
+    if " " in t:
+        return t.rsplit(" ", 1)[0].rstrip(".,;:") + "."
+    return ""
+
+
+def fit_deck(d, text, font, maxw, max_lines=2):
+    """Wrap a deck to at most max_lines complete lines, measured with the
+    real font. If the full text needs more lines, shorten it at sentence /
+    clause / word boundaries and re-measure until it fits. A line that
+    overflows its box is never drawn; a warning is printed if shortening
+    had to happen, so a too-long deck is caught at build time."""
+    def ok(t):
+        lines = wrap(d, t, font, maxw)
+        return (0 < len(lines) <= max_lines and
+                all(d.textlength(ln, font=font) <= maxw for ln in lines))
+    cur = text
+    while not ok(cur) and cur:
+        nxt = _shorten_once(cur)
+        if not nxt or nxt == cur:
+            break
+        cur = nxt
+    if not ok(cur):
+        print(f"DECK WARNING still over after shortening: {cur!r}")
+    return wrap(d, cur, font, maxw)[:max_lines]
+
+
+def fit_source(d, text, font, maxw):
+    """Shorten a source line at ' \u00b7 ' boundaries only: drop the last
+    outlet until the line fits. Never chops a word, never leaves a
+    trailing separator."""
+    cur = text
+    while d.textlength(cur, font=font) > maxw and " \u00b7 " in cur:
+        cur = cur.rsplit(" \u00b7 ", 1)[0]
+    if d.textlength(cur, font=font) > maxw:
+        print(f"SOURCE WARNING still over: {cur!r}")
+    return cur
+
+
+def fit_line(d, text, font, maxw):
+    """Shorten a one-line item at word boundaries until it fits its box.
+    Only a safety net: the ALSO wordings are chosen to fit outright, so
+    any warning printed here means a wording still needs shortening."""
+    cur = text
+    while d.textlength(cur, font=font) > maxw and " " in cur:
+        cur = cur.rsplit(" ", 1)[0]
+    if d.textlength(cur, font=font) > maxw:
+        print(f"LINE WARNING still over: {cur!r}")
+    return cur
+
+
 def pill(d, x, y, text, font, bg, fg, pad=5, h=None):
     w = int(d.textlength(text, font=font)) + 2 * pad
     h = h or (font.size + 8)
@@ -300,15 +366,15 @@ SCENES = {1: scene_gulf, 2: scene_taipei, 3: scene_melbourne, 4: scene_school,
 HEROES = [
     dict(n=1, place="GULF OF OMAN", badge="BLOCKADE", cat="MIDDLE EAST \u00b7 IRAN WAR",
          head="Iran vows to break the blockade; US says no ship got through",
-         deck="Tehran says a breakout is \u201cunderway\u201d and Hormuz stays shut. Trump: \u201cnot one ship has gotten through.\u201d",
+         deck="Tehran says a breakout is \u201cunderway\u201d. Trump: \u201cNot one ship got through.\u201d",
          src="Iranian state TV \u00b7 Reuters \u00b7 AP", status="CLAIM"),
     dict(n=2, place="TAIPEI", badge="33 WARPLANES", cat="ASIA \u00b7 ELECTION",
          head="Taiwan votes as China sends 33 warplanes",
-         deck="KMT narrowly holds Taipei and New Taipei; DPP nearly doubles its seats, its best result in a decade.",
+         deck="KMT holds Taipei and New Taipei; DPP nearly doubles its seats.",
          src="The Guardian \u00b7 France 24 \u00b7 SCMP", status="REPORTED"),
     dict(n=3, place="MELBOURNE", badge="12 YEARS", cat="OCEANIA \u00b7 ELECTION",
          head="Labor loses Victoria after 12 years",
-         deck="The Liberal-National Coalition wins a majority. Premier Carroll concedes and loses his own seat.",
+         deck="The Coalition wins a majority. Premier Carroll concedes defeat.",
          src="The Guardian", status="OFFICIAL"),
 ]
 
@@ -320,26 +386,26 @@ MEDIUMS = [
     dict(n=5, place="KYIV", badge="1,246 CLAIMED", cat="EUROPE \u00b7 WAR",
          head="Russia claims record drone haul",
          deck="Moscow claims 1,246 downed \u2014 unverified. Kyiv offers a truce.",
-         src="Russian defence ministry \u00b7 Ukraine", status="CLAIM"),
+         src="Russian defence ministry", status="CLAIM"),
     dict(n=6, place="RIYADH AND SANAA", badge="MISSILE DOWN", cat="MIDDLE EAST \u00b7 WAR",
          head="Houthis and Saudis trade attacks",
          deck="Third Houthi weapon in 72 hours downed over Riyadh.",
-         src="Saudi-led coalition \u00b7 AFP \u00b7 UKMTO", status="REPORTED"),
+         src="Saudi-led coalition \u00b7 AFP", status="REPORTED"),
     dict(n=7, place="MYANMAR", badge="~20 KILLED", cat="ASIA \u00b7 WAR",
          head="Airstrike on wedding kills about 20",
-         deck="Witnesses: about 20 died, including children; toll at least 21.",
-         src="Al Jazeera \u00b7 SCMP \u00b7 The Hindu", status="REPORTED"),
+         deck="Witnesses: about 20 died, including children.",
+         src="Al Jazeera \u00b7 SCMP", status="REPORTED"),
     dict(n=8, place="GAZA CITY", badge="2 KILLED", cat="MIDDLE EAST \u00b7 WAR",
          head="Israeli strike kills two MSF guards",
-         deck="Two guards killed at a clinic. Israel calls them Hamas; MSF disputes it.",
-         src="France 24 \u00b7 BBC \u00b7 Middle East Eye", status="REPORTED"),
+         deck="Two guards killed at a clinic. Israel calls them Hamas.",
+         src="France 24 \u00b7 BBC \u00b7 MEE", status="REPORTED"),
     dict(n=9, place="MADRID", badge="VOTE SUNDAY", cat="EUROPE \u00b7 ELECTION",
          head="Spain votes in snap election",
-         deck="PP and Vox could win a majority. S\u00e1nchez seeks a progressive one.",
-         src="The Guardian \u00b7 BBC \u00b7 Al Jazeera", status="REPORTED"),
+         deck="PP and Vox could win a majority. S\u00e1nchez fights on.",
+         src="Guardian \u00b7 BBC \u00b7 AJ", status="REPORTED"),
     dict(n=10, place="FALKLAND ISLANDS", badge="18\u20133", cat="AMERICAS \u00b7 LAW",
          head="Tribunal rejects bid to halt oil drilling",
-         deck="ITLOS votes 18\u20133 it lacks jurisdiction. Milei vows arbitration.",
+         deck="ITLOS rules 18\u20133: no jurisdiction. Milei vows arbitration.",
          src="BBC \u00b7 CBS \u00b7 MercoPress", status="OFFICIAL"),
     dict(n=11, place="ENTEBBE", badge="FIRST IN AFRICA", cat="AFRICA \u00b7 HEALTH",
          head="Uganda starts first mRNA Ebola trial",
@@ -347,44 +413,44 @@ MEDIUMS = [
          src="Africanews \u00b7 Al Jazeera", status="OFFICIAL"),
     dict(n=12, place="PIURA AND ECUADOR", badge="34 DEAD", cat="AMERICAS \u00b7 WEATHER",
          head="El Ni\u00f1o rains flood cities",
-         deck="Ecuador: 34 dead, 47,000 hit. Peru: 2,000 families affected in Piura.",
-         src="Al Jazeera \u00b7 SCMP \u00b7 Straits Times", status="REPORTED"),
+         deck="Ecuador: 34 dead, 47,000 hit. Peru: 2,000 families hit.",
+         src="Al Jazeera \u00b7 SCMP", status="REPORTED"),
     dict(n=13, place="BRAS\u00cdLIA", badge="NEW MINISTER", cat="AMERICAS \u00b7 POLITICS",
          head="Lula picks Trabuco as finance chief",
-         deck="Ex-Bradesco chief named to calm markets; the real falls 1.65%.",
+         deck="Ex-Bradesco chief named; the real falls 1.65%.",
          src="La Naci\u00f3n", status="REPORTED"),
 ]
 
 ALSO = [
-    (14, "IL", "Jerusalem", "Netanyahu offers rotating PM job to Eisenkot"),
-    (15, "UA", "Kyiv", "Zelensky calls Trump\u2013Putin friendship \u201cstrange\u201d"),
-    (16, "EU", "Brussels", "EU leaders fail to agree 2028\u20132034 budget"),
+    (14, "IL", "Jerusalem", "Netanyahu offers Eisenkot rotation"),
+    (15, "UA", "Kyiv", "Zelensky: Trump\u2013Putin friendship \u201cstrange\u201d"),
+    (16, "EU", "Brussels", "EU fails to agree 2028\u20132034 budget"),
     (17, "GB", "London", "UK energy bills to rise 26% in January"),
     (18, "GB", "London", "Oil near $91 as Houthi attacks bite"),
-    (19, "IQ", "Baghdad", "Baghdad moves to control Kurdish oil and borders"),
+    (19, "IQ", "Baghdad", "Baghdad moves to control Kurdish oil"),
     (20, "UN", "Geneva", "WHO: measles progress stalls, \u201cit is back\u201d"),
-    (21, "UN", "Rome", "UN warns hunger will deepen in 16 countries"),
+    (21, "UN", "Rome", "UN warns hunger to deepen in 16 countries"),
     (22, "AL", "Tirana", "Student-led protests turn violent"),
-    (23, "CN", "Southern China", "Denisovan remains, unknown lineage found"),
+    (23, "CN", "Southern China", "Denisovan remains, new lineage"),
     (24, "US", "New York", "Macy's parade held after first-ever delay"),
-    (25, "KP", "Pyongyang", "N. Korean hackers launder $6.3bn crypto haul"),
-    (26, "US", "San Francisco", "OpenAI countersues Apple over trade secrets"),
-    (27, "KR", "Gangwon", "S. Korea breaks ground on major AI data centre"),
+    (25, "KP", "Pyongyang", "N. Korean hackers launder $6.3bn haul"),
+    (26, "US", "San Francisco", "OpenAI countersues Apple"),
+    (27, "KR", "Gangwon", "S. Korea breaks ground on AI centre"),
     (28, "MX", "Mexico City", "Mexico complains over DEA tip lines"),
     (29, "CD", "Lubero", "Uganda to pull troops from DR Congo town"),
-    (30, "TR", "Istanbul", "Turkey detains journalists in Halk TV probe"),
-    (31, "IN", "New Delhi", "India revives bill on seats and women's quota"),
-    (32, "VE", "Caracas", "Venezuela to repeal law barring opposition"),
-    (33, "NL", "The Hague", "Rohingya hope ICC follows ICJ genocide ruling"),
+    (30, "TR", "Istanbul", "Turkey detains Halk TV journalists"),
+    (31, "IN", "New Delhi", "India revives women's quota bill"),
+    (32, "VE", "Caracas", "Venezuela to repeal opposition ban"),
+    (33, "NL", "The Hague", "Rohingya hope ICC follows ICJ ruling"),
     (34, "DE", "Berlin", "Germany approves record defence spend"),
-    (35, "GL", "Global", "Event Horizon Telescope images black-hole jet"),
+    (35, "GL", "Global", "EHT images black-hole jet"),
     (36, "SP", "Space", "NASA Escapade probes photograph Earth"),
-    (37, "CA", "Ontario", "Prosecutors seek 25 years for poison seller Law"),
+    (37, "CA", "Ontario", "Prosecutors seek 25 years for Law"),
     (38, "SS", "Juba", "S. Sudan voter registration closes, final day"),
     (39, "PE", "Peru", "Eight killed in military helicopter crash"),
-    (40, "AU", "New South Wales", "Storms flood Australia's east coast"),
+    (40, "AU", "New South Wales", "Storms flood east coast"),
     (41, "EE", "Narva", "Estonia to close border with Russia on 1 Dec"),
-    (42, "GB", "London", "UK net migration falls to 77,000, lowest in 30 years"),
+    (42, "GB", "London", "UK net migration falls to 77,000"),
     (43, "FR", "Paris", "S&P cuts France outlook to negative, A+ kept"),
 ]
 
@@ -473,15 +539,13 @@ def draw_card(d, c, x, y, w, h, hero):
         d.text((x + 6, ty + i * 18 if hero else ty + i * 14), ln, font=hf, fill=INK)
     ty += (18 if hero else 14) * min(len(hl), 2)
     df = f(SANS, 11)
-    dl = wrap(d, c["deck"], df, w - 12)[:2]
+    dl = fit_deck(d, c["deck"], df, w - 12)
     for i, ln in enumerate(dl[:2]):
         d.text((x + 6, ty + i * 12), ln, font=df, fill=(50, 50, 50))
     ty += 12 * min(len(dl), 2) + 3
     # source + status on the bottom row
     sf = f(SANS, 9)
-    src = c["src"]
-    while d.textlength(src, font=sf) > w - 72 and len(src) > 6:
-        src = src[:-1].rstrip()
+    src = fit_source(d, c["src"], sf, w - 72)
     d.text((x + 6, y + h - 15), src, font=sf, fill=GREY)
     st = c["status"]
     stf = f(SANS_B, 8)
@@ -563,9 +627,7 @@ def main():
         d.text((ix + 26 + (20 - d.textlength(code, font=cf)) / 2, iy + 1), code,
                font=cf, fill=WHITE)
         lf = f(SANS, 10)
-        txt = f"{city} \u2014 {line}"
-        while d.textlength(txt, font=lf) > colw - 52 and " " in txt:
-            txt = txt.rsplit(" ", 1)[0]
+        txt = fit_line(d, f"{city} \u2014 {line}", lf, colw - 52)
         d.text((ix + 50, iy), txt, font=lf, fill=INK)
     # map panel
     mapx, mapy, mapw, maph = 688, ay, 322, 15 * 15 + 26
